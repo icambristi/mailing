@@ -1,0 +1,49 @@
+name: Mirror to icambristi
+
+# Keeps icambristi/mailing an exact copy of this repo: every branch and tag,
+# including deletions. Each run pushes the full ref set, so a skipped or failed
+# run is repaired by the next one.
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize runs so an older push can never overwrite a newer one.
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    # This file is mirrored too; never run it from the copy.
+    if: github.repository == 'xmayeur/mailing'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch all branches and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --bare repo.git
+          cd repo.git
+          git fetch --prune "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" \
+            '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+
+      - name: Push to icambristi/mailing
+        env:
+          MIRROR_SSH_KEY: ${{ secrets.MIRROR_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$MIRROR_SSH_KEY" > ~/.ssh/mirror_key
+          chmod 600 ~/.ssh/mirror_key
+          # GitHub's published host key: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+          cd repo.git
+          GIT_SSH_COMMAND='ssh -i ~/.ssh/mirror_key -o IdentitiesOnly=yes' \
+            git push --prune git@github.com:icambristi/mailing.git \
+            '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
